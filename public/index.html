@@ -47,7 +47,7 @@ h1{margin:0;font-size:34px;line-height:1.08;font-weight:800;letter-spacing:-.02e
 .teacher{position:absolute;right:0;bottom:0;width:176px;height:156px;pointer-events:none;-webkit-mask-image:linear-gradient(to right,transparent,#000 38%),linear-gradient(to bottom,transparent,#000 30%);-webkit-mask-composite:source-in;mask-image:linear-gradient(to right,transparent,#000 38%),linear-gradient(to bottom,transparent,#000 30%);mask-composite:intersect}
 .teacher img,.teacher video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 30%}
 .count{position:absolute;left:14px;bottom:12px;background:rgba(20,35,29,.6);color:var(--chalk);border-radius:999px;padding:5px 10px;font-size:12px;font-weight:600}
-.say{background:#fff;border-radius:18px;padding:14px 16px;display:flex;gap:12px;align-items:flex-start;height:104px;overflow-y:auto;font-size:17px;line-height:1.4;font-weight:500}
+.say{background:#fff;border-radius:18px;padding:14px 16px;display:flex;gap:12px;align-items:flex-start;height:116px;overflow-y:auto;font-size:16px;line-height:1.35;font-weight:500}
 .dots{display:flex;gap:5px}
 .dots i{flex:1;height:5px;border-radius:3px;background:var(--line)}
 .dots i.on{background:var(--board)}
@@ -157,10 +157,10 @@ async function start(payload) {
   show('solving');
   try {
     lesson = await post('/api/solve', payload);
-    step = 0; asides = {}; clipUrl = []; const mine = ++run;
+    step = 0; asides = {}; const mine = ++run;
     voices = lesson.steps.map((s) => voiceFor(s.say, true));
-    watchClips(mine);
-    await Promise.race([voices[0], new Promise((r) => setTimeout(r, 6000))]); // open the lesson with the voice ready
+    clipsFor = voices.map((v) => clipFor(v, mine));
+    await Promise.race([clipsFor[0], new Promise((r) => setTimeout(r, 15000))]); // open the lesson with the teacher ready to speak
     $('topic').textContent = lesson.topic;
     $('subject').textContent = lesson.subject;
     $('checked').hidden = lesson.verified !== true;
@@ -193,12 +193,12 @@ function draw() {
 // Real voice first; the browser's own voice only if that fails.
 const aud = new Audio(), vid = $('clip');
 const SILENT = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';
-let voices = [], clipUrl = [], run = 0, token = 0;
+let voices = [], clipsFor = [], run = 0, token = 0;
 // Phones only let sound start from a tap, so claim the audio element during the tap that starts a lesson.
 function unlock() { aud.src = SILENT; aud.play().catch(() => {}); }
 const voiceFor = (text, presenter) => post('/api/voice', { text, presenter }).catch(() => null);
 
-function hush() { token++; aud.pause(); aud.onended = aud.onerror = null; vid.pause(); vid.hidden = true; clearTimeout(timer); if (synth) synth.cancel(); }
+function hush() { token++; aud.pause(); aud.onended = aud.onerror = aud.ontimeupdate = null; vid.pause(); vid.hidden = true; clearTimeout(timer); if (synth) synth.cancel(); }
 
 function browserVoice(text, done) {
   const wait = Math.max(2200, text.length * 65);
@@ -211,37 +211,52 @@ function browserVoice(text, done) {
   synth.speak(u);
 }
 
-// Speak a line, then call done. With a presenter clip ready, the teacher's lips move with it.
-async function speak(text, voice, clip, done) {
+// Speak a line, then call done. A presenter clip, when it arrives in time, is the teacher saying the line herself:
+// its picture plays muted in her frame and its sound through the audio element the tap unlocked, cut where the line ends.
+async function speak(text, voice, clipP, waitMs, done) {
   hush(); const my = token;
   $('say').textContent = text;
-  const v = await voice;
+  const c = clipP ? await Promise.race([clipP, new Promise((r) => setTimeout(r, waitMs, null))]) : null;
   if (my !== token) return;
-  if (!v || !v.audio) return browserVoice(text, done);
-  aud.src = v.audio;
-  aud.onended = () => { if (my === token) { vid.pause(); done(); } };
-  aud.onerror = () => { if (my === token) browserVoice(text, done); };
-  if (clip) { vid.src = clip; vid.hidden = false; vid.play().catch(() => { vid.hidden = true; }); }
+  const finish = () => { if (my === token) { aud.ontimeupdate = null; vid.pause(); done(); } };
+  if (c) {
+    aud.src = vid.src = c.url;
+    aud.ontimeupdate = () => {
+      if (aud.currentTime >= c.end) { aud.pause(); finish(); }
+      else if (Math.abs(vid.currentTime - aud.currentTime) > 0.2) vid.currentTime = aud.currentTime;
+    };
+    aud.onended = finish;
+    aud.onerror = () => { if (my === token) { vid.hidden = true; speak(text, voice, null, 0, done); } };
+    vid.hidden = false; vid.play().catch(() => { vid.hidden = true; });
+  } else {
+    const v = await voice;
+    if (my !== token) return;
+    if (!v || !v.audio) return browserVoice(text, done);
+    aud.src = v.audio;
+    aud.onended = finish;
+    aud.onerror = () => { if (my === token) browserVoice(text, done); };
+  }
   try { await aud.play(); } catch { if (my === token) { playing = false; vid.hidden = true; draw(); } } // blocked: the play button starts it
 }
 
-// Clips arrive minutes after the voice; pick each one up when it lands.
-function watchClips(mine) {
-  lesson.steps.forEach(async (s, i) => {
-    const v = await voices[i];
-    if (!v || !v.clip) return;
-    while (mine === run) {
-      await new Promise((r) => setTimeout(r, 5000));
+// One promise per line: the clip once it is ready, or null if there will be none.
+function clipFor(voice, mine) {
+  return (async () => {
+    const v = await voice;
+    if (!v || !v.clip) return null;
+    for (let i = 0; i < 40 && mine === run; i++) {
+      await new Promise((r) => setTimeout(r, 1500));
       const c = await fetch('/api/clip?id=' + v.clip).then((r) => r.json()).catch(() => null);
-      if (mine !== run || !c || c.status === 'failed') return;
-      if (c.status === 'ready') { clipUrl[i] = c.url; return; }
+      if (!c || c.status === 'failed') return null;
+      if (c.status === 'ready') return { url: '/api/clip-file?id=' + v.clip, end: c.end };
     }
-  });
+    return null;
+  })();
 }
 
 function teach() {
   draw();
-  speak(lesson.steps[step].say, voices[step], clipUrl[step], () => {
+  speak(lesson.steps[step].say, voices[step], clipsFor[step], 5000, () => {
     if (!playing) return;
     if (step >= lesson.steps.length - 1) { playing = false; draw(); return; }
     step++; teach();
@@ -270,7 +285,7 @@ $('ask').onsubmit = async (e) => {
   try {
     const r = await post('/api/ask', { question, lesson, step });
     if (r.board) asides[step] = r.board;
-    draw(); speak(r.say, voiceFor(r.say, false), null, () => {});
+    draw(); speak(r.say, voiceFor(r.say, false), null, 0, () => {});
   } catch (err) { $('say').textContent = err.message; }
 };
 </script>

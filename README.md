@@ -9,7 +9,7 @@ npm install
 ```
 
 ```bash
-FAL_KEY=<your fal.ai key> npm start
+FAL_KEY=<your fal.ai key> REACTOR_API_KEY=<your Reactor key> npm start
 ```
 
 Open http://localhost:3000.
@@ -22,17 +22,20 @@ Open http://localhost:3000.
 - `server.js`: `POST /api/solve` (`{text}` or `{image}` data URL) and `POST /api/ask` (follow-up on a step). No framework.
 - `public/index.html`: the app. The board is rendered text, never generated video, so the working is always what the
   solver produced.
-- `voice.js`: the teacher's voice (`POST /api/voice`, one cached text-to-speech call per line; the browser's own voice
-  is the fallback) and, with `CHALK_PRESENTER=1`, a lip-synced clip of the teacher per line (`GET /api/clip?id=`). Clips
-  render in the background and take minutes, so a lesson starts on the voice and the still teacher, and each clip is
-  used once it lands. Clips are billed per second of video; the voice is billed per character.
+- `voice.js`: the presenter and the voice. For each line, Pika on Reactor (`reactor/pika-h3-flex`) makes a short clip
+  of the teacher saying it, from her photo (`public/teacher.jpg`) and a sample of her voice
+  (`public/teacher-voice.mp3`). A clip takes seconds. Each one is transcribed before use: a clip that did not say the
+  line is dropped, and playback stops where the line ends. The same line as plain text to speech (`POST /api/voice`) is
+  the fallback when a clip is late, fails, or the line is too long for one clip; the browser's own voice is the last
+  resort. `GET /api/clip?id=` reports a clip, `GET /api/clip-file?id=` redirects to a fresh download link.
 
 Env: `FAL_KEY`, `CHALK_MODEL` (default `anthropic/claude-sonnet-4.5`), `CHALK_LLM_URL`, `CHALK_TTS_MODEL` (default
-`fal-ai/inworld-tts`), `CHALK_VOICE`, `CHALK_PRESENTER` (`1` turns clips on), `CHALK_CLIP_MODEL` (default
-`fal-ai/kling-video/ai-avatar/v2/standard`), `CHALK_TEACHER_IMAGE_URL` (default: `public/teacher.jpg`), `PORT`.
+`fal-ai/inworld-tts`), `CHALK_VOICE`, `REACTOR_API_KEY` (presenter clips are on when it is set; `CHALK_PRESENTER=0` turns them off),
+`CHALK_CLIP_MODEL` (default `reactor/pika-h3-flex`), `PORT`.
 
 ## Next
 
-- Keep clips and audio in storage, so a lesson watched twice is paid for once.
+- Keep clips and audio in storage, so a lesson watched twice is paid for once (Reactor keeps results 48 hours).
+- Reactor allows about 10 new clips a minute per account by default; ask for more before real traffic.
 - Checks beyond single equations (systems, calculus, units in physics).
 - Accounts, saved lessons, languages.

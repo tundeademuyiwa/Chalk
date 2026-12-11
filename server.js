@@ -3,10 +3,10 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { solve, followUp } from './solver.js';
-import { speech, clip, clipStatus } from './voice.js';
+import { speech, clip, clipStatus, clipUrl } from './voice.js';
 
 const PUBLIC = path.join(path.dirname(fileURLToPath(import.meta.url)), 'public');
-const TYPES = { '.jpg': 'image/jpeg', '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' };
+const TYPES = { '.mp3': 'audio/mpeg', '.jpg': 'image/jpeg', '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' };
 const MAX_BODY = 8 * 1024 * 1024;
 
 function readJson(req) {
@@ -38,7 +38,13 @@ http.createServer(async (req, res) => {
       if (typeof text !== 'string' || !text.trim()) return send(res, 400, { error: 'Nothing to say.' });
       const line = text.trim().slice(0, 600);
       const audio = await speech(line);
-      return send(res, 200, { audio, clip: presenter ? clip(line, audio) : null });
+      return send(res, 200, { audio, clip: presenter ? clip(line) : null });
+    }
+    if (req.method === 'GET' && req.url.startsWith('/api/clip-file?id=')) {
+      const url = await clipUrl(req.url.slice('/api/clip-file?id='.length).replace(/[^a-f0-9]/g, ''));
+      if (!url) return send(res, 404, { error: 'Not found' });
+      res.writeHead(302, { location: url, 'cache-control': 'no-store' });
+      return res.end();
     }
     if (req.method === 'GET' && req.url.startsWith('/api/clip?id=')) {
       return send(res, 200, clipStatus(req.url.slice('/api/clip?id='.length).replace(/[^a-f0-9]/g, '')));
