@@ -2,6 +2,14 @@
   "name": "chalk",
   "private": true,
   "type": "module",
-  "scripts": { "start": "node server.js", "test": "node --test" },
-  "dependencies": { "mathjs": "^13.2.0" }
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "mathjs": "^13.2.0"
+  },
+  "engines": {
+    "node": ">=20"
+  }
 }

@@ -44,9 +44,10 @@ h1{margin:0;font-size:34px;line-height:1.08;font-weight:800;letter-spacing:-.02e
 .lines div.now{color:var(--yellow);animation:w 1.1s ease-out both}
 .lines div.aside{color:#BFE3D0}
 @keyframes w{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0 0 0 0)}}
-.teacher{position:absolute;right:6px;bottom:0;width:118px;height:150px;pointer-events:none}
+.teacher{position:absolute;right:0;bottom:0;width:176px;height:156px;pointer-events:none;-webkit-mask-image:linear-gradient(to right,transparent,#000 38%),linear-gradient(to bottom,transparent,#000 30%);-webkit-mask-composite:source-in;mask-image:linear-gradient(to right,transparent,#000 38%),linear-gradient(to bottom,transparent,#000 30%);mask-composite:intersect}
+.teacher img,.teacher video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 30%}
 .count{position:absolute;left:14px;bottom:12px;background:rgba(20,35,29,.6);color:var(--chalk);border-radius:999px;padding:5px 10px;font-size:12px;font-weight:600}
-.say{background:#fff;border-radius:18px;padding:14px 16px;display:flex;gap:12px;align-items:flex-start;height:104px;overflow-y:auto;font-size:17px;line-height:1.4;font-weight:500}
+.say{background:#fff;border-radius:18px;padding:14px 16px;display:flex;gap:12px;align-items:flex-start;height:116px;overflow-y:auto;font-size:16px;line-height:1.35;font-weight:500}
 .dots{display:flex;gap:5px}
 .dots i{flex:1;height:5px;border-radius:3px;background:var(--line)}
 .dots i.on{background:var(--board)}
@@ -59,7 +60,7 @@ h1{margin:0;font-size:34px;line-height:1.08;font-weight:800;letter-spacing:-.02e
  .lesson{display:grid;grid-template-columns:minmax(0,1fr) 360px;grid-template-rows:auto auto auto 1fr;column-gap:20px;align-content:start}
  .board{grid-row:1 / span 4;height:auto;min-height:560px}
  .lines div{font-size:44px;line-height:62px}
- .teacher{width:200px;height:254px;right:20px}
+ .teacher{width:330px;height:290px}
 }
 @media (prefers-reduced-motion:reduce){.scan,.lines div.now{animation:none}}
 </style>
@@ -99,7 +100,7 @@ F = ma     pV = nRT</span>
   <div class="lesson">
     <div class="board">
       <div id="lines" class="lines"></div>
-      <svg class="teacher" role="img" aria-label="Your teacher at the board" viewBox="0 0 118 150"><path d="M22 150c0-34 14-52 40-52s40 18 40 52z" fill="#FFD24A"/><path d="M30 112C18 96 12 78 10 58" stroke="#FFD24A" stroke-width="15" stroke-linecap="round" fill="none"/><circle cx="10" cy="52" r="8" fill="#8A5A3C"/><rect x="3" y="34" width="5" height="16" rx="2" fill="#F6F3E7" transform="rotate(-14 5 42)"/><rect x="54" y="84" width="16" height="18" fill="#8A5A3C"/><circle cx="62" cy="66" r="24" fill="#8A5A3C"/><path d="M38 64c-2-22 12-32 26-31 14 1 24 11 22 29-8-4-14-10-18-17-6 9-18 15-30 19z" fill="#14231D"/></svg>
+      <div class="teacher"><img src="teacher.jpg" alt="Your teacher"><video id="clip" muted playsinline hidden></video></div>
       <div id="count" class="count"></div>
     </div>
     <div class="say" aria-live="polite"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#1E4A3C" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="flex:none;margin-top:2px"><path d="M4 10v4h4l5 4V6L8 10zM17 9a4 4 0 010 6M19.5 6.5a8 8 0 010 11"/></svg><span id="say"></span></div>
@@ -124,8 +125,12 @@ const synth = window.speechSynthesis;
 
 function show(id) { for (const s of ['home', 'solving', 'lesson']) $(s).hidden = s !== id; }
 
+// A private link carries ?code=...; keep it on this phone and out of the address bar.
+const given = new URLSearchParams(location.search).get('code');
+if (given) { localStorage.setItem('chalk-code', given); history.replaceState(null, '', location.pathname); }
+
 async function post(url, body) {
-  const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', 'x-chalk-code': localStorage.getItem('chalk-code') || '' }, body: JSON.stringify(body) });
   const j = await r.json().catch(() => ({}));
   if (!r.ok || j.error) throw new Error(j.error || 'Something went wrong. Try again.');
   return j;
@@ -156,7 +161,10 @@ async function start(payload) {
   show('solving');
   try {
     lesson = await post('/api/solve', payload);
-    step = 0; asides = {};
+    step = 0; asides = {}; const mine = ++run;
+    voices = lesson.steps.map((s) => voiceFor(s.say, true));
+    clipsFor = voices.map((v) => clipFor(v, mine));
+    await Promise.race([clipsFor[0], new Promise((r) => setTimeout(r, 15000))]); // open the lesson with the teacher ready to speak
     $('topic').textContent = lesson.topic;
     $('subject').textContent = lesson.subject;
     $('checked').hidden = lesson.verified !== true;
@@ -186,10 +194,17 @@ function draw() {
   $('toggle').setAttribute('aria-label', playing ? 'Pause' : 'Play');
 }
 
-// Speak a line, then call done. Falls back to a reading-time pause where the browser has no voice.
-function speak(text, done) {
-  clearTimeout(timer); if (synth) synth.cancel();
-  $('say').textContent = text;
+// Real voice first; the browser's own voice only if that fails.
+const aud = new Audio(), vid = $('clip');
+const SILENT = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';
+let voices = [], clipsFor = [], run = 0, token = 0;
+// Phones only let sound start from a tap, so claim the audio element during the tap that starts a lesson.
+function unlock() { aud.src = SILENT; aud.play().catch(() => {}); }
+const voiceFor = (text, presenter) => post('/api/voice', { text, presenter }).catch(() => null);
+
+function hush() { token++; aud.pause(); aud.onended = aud.onerror = aud.ontimeupdate = null; vid.pause(); vid.hidden = true; clearTimeout(timer); if (synth) synth.cancel(); }
+
+function browserVoice(text, done) {
   const wait = Math.max(2200, text.length * 65);
   if (!synth || !window.SpeechSynthesisUtterance) { timer = setTimeout(done, wait); return; }
   let finished = false;
@@ -200,26 +215,70 @@ function speak(text, done) {
   synth.speak(u);
 }
 
+// Speak a line, then call done. A presenter clip, when it arrives in time, is the teacher saying the line herself:
+// its picture plays muted in her frame and its sound through the audio element the tap unlocked, cut where the line ends.
+async function speak(text, voice, clipP, waitMs, done) {
+  hush(); const my = token;
+  $('say').textContent = text;
+  const c = clipP ? await Promise.race([clipP, new Promise((r) => setTimeout(r, waitMs, null))]) : null;
+  if (my !== token) return;
+  const finish = () => { if (my === token) { aud.ontimeupdate = null; vid.pause(); done(); } };
+  if (c) {
+    aud.src = vid.src = c.url;
+    aud.ontimeupdate = () => {
+      if (aud.currentTime >= c.end) { aud.pause(); finish(); }
+      else if (Math.abs(vid.currentTime - aud.currentTime) > 0.2) vid.currentTime = aud.currentTime;
+    };
+    aud.onended = finish;
+    aud.onerror = () => { if (my === token) { vid.hidden = true; speak(text, voice, null, 0, done); } };
+    vid.hidden = false; vid.play().catch(() => { vid.hidden = true; });
+  } else {
+    const v = await voice;
+    if (my !== token) return;
+    if (!v || !v.audio) return browserVoice(text, done);
+    aud.src = v.audio;
+    aud.onended = finish;
+    aud.onerror = () => { if (my === token) browserVoice(text, done); };
+  }
+  try { await aud.play(); } catch { if (my === token) { playing = false; vid.hidden = true; draw(); } } // blocked: the play button starts it
+}
+
+// One promise per line: the clip once it is ready, or null if there will be none.
+function clipFor(voice, mine) {
+  return (async () => {
+    const v = await voice;
+    if (!v || !v.clip) return null;
+    for (let i = 0; i < 40 && mine === run; i++) {
+      await new Promise((r) => setTimeout(r, 1500));
+      const c = await fetch('/api/clip?id=' + v.clip).then((r) => r.json()).catch(() => null);
+      if (!c || c.status === 'failed') return null;
+      if (c.status === 'ready') return { url: '/api/clip-file?id=' + v.clip, end: c.end };
+    }
+    return null;
+  })();
+}
+
 function teach() {
   draw();
-  speak(lesson.steps[step].say, () => {
+  speak(lesson.steps[step].say, voices[step], clipsFor[step], 5000, () => {
     if (!playing) return;
     if (step >= lesson.steps.length - 1) { playing = false; draw(); return; }
     step++; teach();
   });
 }
 function play() { if (step >= lesson.steps.length - 1 && !playing) step = 0; playing = true; teach(); }
-function pause() { playing = false; clearTimeout(timer); if (synth) synth.cancel(); draw(); }
+function pause() { playing = false; hush(); draw(); }
 function go(n) { pause(); step = Math.max(0, Math.min(lesson.steps.length - 1, n)); draw(); $('say').textContent = lesson.steps[step].say; }
 
 $('snap').onclick = () => $('file').click();
 $('file').onchange = async (e) => {
   const f = e.target.files[0]; e.target.value = '';
   if (!f) return;
+  unlock();
   try { start({ image: await shrink(f) }); } catch (err) { $('err').textContent = err.message; }
 };
-$('typed').onsubmit = (e) => { e.preventDefault(); const t = $('q').value.trim(); if (t) start({ text: t }); };
-$('back').onclick = () => { pause(); show('home'); };
+$('typed').onsubmit = (e) => { e.preventDefault(); const t = $('q').value.trim(); if (t) { unlock(); start({ text: t }); } };
+$('back').onclick = () => { pause(); run++; show('home'); };
 $('toggle').onclick = () => (playing ? pause() : play());
 $('prev').onclick = () => go(step - 1);
 $('next').onclick = () => go(step + 1);
@@ -230,7 +289,7 @@ $('ask').onsubmit = async (e) => {
   try {
     const r = await post('/api/ask', { question, lesson, step });
     if (r.board) asides[step] = r.board;
-    draw(); speak(r.say, () => {});
+    draw(); speak(r.say, voiceFor(r.say, false), null, 0, () => {});
   } catch (err) { $('say').textContent = err.message; }
 };
 </script>
