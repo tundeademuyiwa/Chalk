@@ -3,9 +3,10 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { solve, followUp } from './solver.js';
+import { speech, clip, clipStatus } from './voice.js';
 
 const PUBLIC = path.join(path.dirname(fileURLToPath(import.meta.url)), 'public');
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' };
+const TYPES = { '.jpg': 'image/jpeg', '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' };
 const MAX_BODY = 8 * 1024 * 1024;
 
 function readJson(req) {
@@ -31,6 +32,16 @@ http.createServer(async (req, res) => {
       const { question, lesson, step } = await readJson(req);
       if (typeof question !== 'string' || !question.trim() || !lesson || !Array.isArray(lesson.steps)) return send(res, 400, { error: 'Ask a question.' });
       return send(res, 200, await followUp({ question: question.trim().slice(0, 500), lesson, step: Number(step) || 0 }));
+    }
+    if (req.method === 'POST' && req.url === '/api/voice') {
+      const { text, presenter } = await readJson(req);
+      if (typeof text !== 'string' || !text.trim()) return send(res, 400, { error: 'Nothing to say.' });
+      const line = text.trim().slice(0, 600);
+      const audio = await speech(line);
+      return send(res, 200, { audio, clip: presenter ? clip(line, audio) : null });
+    }
+    if (req.method === 'GET' && req.url.startsWith('/api/clip?id=')) {
+      return send(res, 200, clipStatus(req.url.slice('/api/clip?id='.length).replace(/[^a-f0-9]/g, '')));
     }
     if (req.method === 'GET') {
       const rel = req.url.split('?')[0] === '/' ? 'index.html' : req.url.split('?')[0].slice(1);
