@@ -8,6 +8,8 @@ import { speech, clip, clipStatus, clipUrl } from './voice.js';
 const PUBLIC = path.join(path.dirname(fileURLToPath(import.meta.url)), 'public');
 const TYPES = { '.mp3': 'audio/mpeg', '.jpg': 'image/jpeg', '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' };
 const MAX_BODY = 8 * 1024 * 1024;
+// Optional: with CHALK_ACCESS_CODE set, only someone who opened the app with ?code=<it> can spend on lessons.
+const CODE = process.env.CHALK_ACCESS_CODE || '';
 
 function readJson(req) {
   return new Promise((resolve, reject) => {
@@ -21,6 +23,7 @@ const send = (res, code, obj) => { res.writeHead(code, { 'content-type': 'applic
 
 http.createServer(async (req, res) => {
   try {
+    if (CODE && req.method === 'POST' && req.headers['x-chalk-code'] !== CODE) return send(res, 401, { error: 'Open Chalk from your private link.' });
     if (req.method === 'POST' && req.url === '/api/solve') {
       const { text, image } = await readJson(req);
       const q = typeof text === 'string' ? text.trim().slice(0, 2000) : '';

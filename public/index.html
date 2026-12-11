@@ -125,8 +125,12 @@ const synth = window.speechSynthesis;
 
 function show(id) { for (const s of ['home', 'solving', 'lesson']) $(s).hidden = s !== id; }
 
+// A private link carries ?code=...; keep it on this phone and out of the address bar.
+const given = new URLSearchParams(location.search).get('code');
+if (given) { localStorage.setItem('chalk-code', given); history.replaceState(null, '', location.pathname); }
+
 async function post(url, body) {
-  const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', 'x-chalk-code': localStorage.getItem('chalk-code') || '' }, body: JSON.stringify(body) });
   const j = await r.json().catch(() => ({}));
   if (!r.ok || j.error) throw new Error(j.error || 'Something went wrong. Try again.');
   return j;

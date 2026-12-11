@@ -31,7 +31,13 @@ Open http://localhost:3000.
 
 Env: `FAL_KEY`, `CHALK_MODEL` (default `anthropic/claude-sonnet-4.5`), `CHALK_LLM_URL`, `CHALK_TTS_MODEL` (default
 `fal-ai/inworld-tts`), `CHALK_VOICE`, `REACTOR_API_KEY` (presenter clips are on when it is set; `CHALK_PRESENTER=0` turns them off),
-`CHALK_CLIP_MODEL` (default `reactor/pika-h3-flex`), `PORT`.
+`CHALK_CLIP_MODEL` (default `reactor/pika-h3-flex`), `CHALK_ACCESS_CODE` (when set, lessons only work from a link
+opened as `/?code=<it>`), `PORT`.
+
+## Deploy
+
+Any Node host works: start command `npm start`, it listens on `PORT`. Set `FAL_KEY` and `REACTOR_API_KEY`, and
+`CHALK_ACCESS_CODE` while the link is not meant for the public.
 
 ## Next
 
